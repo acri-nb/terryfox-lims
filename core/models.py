@@ -686,9 +686,14 @@ class Comment(models.Model):
 
 # Create groups for different user roles
 def create_groups():
-    """Create viewer and editor groups if they don't exist."""
+    """Create viewer, editor and exporter groups if they don't exist.
+
+    'exporter' is an add-on to 'viewer': it lets a read-only user download the
+    all-cases CSV from the home page without getting edit rights.
+    """
     Group.objects.get_or_create(name='viewer')
     Group.objects.get_or_create(name='editor')
+    Group.objects.get_or_create(name='exporter')
 
 # Create a signal to automatically create groups when Django starts
 class Favorite(models.Model):

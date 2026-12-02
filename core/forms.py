@@ -820,6 +820,14 @@ class UserUpdateForm(forms.ModelForm):
         widget=forms.Select(attrs={'class': 'form-select'}),
         label=_('User Role')
     )
+    can_export_all_cases = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        label=_('Can export all cases'),
+        help_text=_('Viewers only: lets them download the all-cases CSV from the '
+                    'home page, without edit rights. Editors and admins can '
+                    'already export.')
+    )
     is_active = forms.BooleanField(
         required=False,
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
@@ -850,6 +858,9 @@ class UserUpdateForm(forms.ModelForm):
                 self.fields['role'].initial = 'editor'
             elif self.instance.groups.filter(name='viewer').exists():
                 self.fields['role'].initial = 'viewer'
+            self.fields['can_export_all_cases'].initial = (
+                self.instance.pk is not None
+                and self.instance.groups.filter(name='exporter').exists())
     
     def clean(self):
         cleaned_data = super().clean()
