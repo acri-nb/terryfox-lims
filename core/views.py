@@ -150,7 +150,7 @@ def home(request):
                    if k.startswith(f'{AllCasesFilterForm.PREFIX}-') and v}
 
     return render(request, 'core/home.html', {
-        'can_export_cases': (request.user.is_superuser or request.user.groups.filter(name='editor').exists()),
+        'can_export_cases': can_export_all_cases(request.user),
         'cases_filter_form': cases_filter_form,
         'cases_page': cases_page,
         'cases_page_range': cases_paginator.get_elided_page_range(
@@ -1188,7 +1188,7 @@ def all_cases_export(request):
     Same rule as the consortium export, because the file gathers every group
     of the consortium: administrators only, and logged.
     """
-    if not (request.user.is_superuser or request.user.groups.filter(name='editor').exists()):
+    if not can_export_all_cases(request.user):
         messages.error(
             request,
             _('An export across all projects covers every group. Only administrators '
@@ -1244,8 +1244,23 @@ def _generate_password(length=12):
     chars = string.ascii_letters + string.digits
     return ''.join(random.choices(chars, k=length))
 
-def _assign_user_role(user, role):
-    """Assign role to user by adding to appropriate group."""
+def can_export_all_cases(user):
+    """Who may download the all-cases CSV from the home page.
+
+    Admins, editors, and viewers who were given the 'exporter' add-on (for
+    example someone who reports case progress but should not edit cases).
+    """
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name__in=['editor', 'exporter']).exists()
+
+
+def _assign_user_role(user, role, can_export=False):
+    """Assign role to user by adding to appropriate group.
+
+    can_export only matters for viewers: editors and admins can already
+    export, so the 'exporter' group is not added for them.
+    """
     # Clear existing groups
     user.groups.clear()
     
@@ -1261,6 +1276,10 @@ def _assign_user_role(user, role):
         # Add to appropriate group
         group, created = Group.objects.get_or_create(name=role)
         user.groups.add(group)
+
+        if role == 'viewer' and can_export:
+            exporter, _created = Group.objects.get_or_create(name='exporter')
+            user.groups.add(exporter)
 
 @login_required
 def user_list(request):
@@ -1305,7 +1324,7 @@ def user_list(request):
             role = 'Editor'
             role_class = 'success'
         elif 'viewer' in noms_de_groupes:
-            role = 'Viewer'
+            role = 'Viewer + export' if 'exporter' in noms_de_groupes else 'Viewer'
             role_class = 'primary'
         else:
             role = 'No Role'
@@ -1359,7 +1378,8 @@ def user_create(request):
             
             # Assign role
             role = form.cleaned_data['role']
-            _assign_user_role(user, role)
+            _assign_user_role(user, role,
+                              can_export=form.cleaned_data.get('can_export_all_cases', False))
             
             # Store credentials for display
             credentials = f"{user.username}:{password}"
@@ -1492,7 +1512,8 @@ def user_update(request, user_id):
             
             # Update role
             role = form.cleaned_data['role']
-            _assign_user_role(user, role)
+            _assign_user_role(user, role,
+                              can_export=form.cleaned_data.get('can_export_all_cases', False))
             
             # Reset password if requested
             new_password = None
@@ -1524,7 +1545,10 @@ def user_update(request, user_id):
         current_role = 'Editor'
         current_role_class = 'success'
     elif user_to_update.groups.filter(name='viewer').exists():
-        current_role = 'Viewer'
+        if user_to_update.groups.filter(name='exporter').exists():
+            current_role = 'Viewer + export'
+        else:
+            current_role = 'Viewer'
         current_role_class = 'primary'
     else:
         current_role = 'No Role'

@@ -3054,6 +3054,44 @@ class AllCasesExportTests(TestCase):
         page = client.get(reverse("home")).content.decode()
         self.assertNotIn(reverse("all_cases_export"), page)
 
+    def test_viewers_with_exporter_can_export(self):
+        from django.contrib.auth.models import Group
+        viewer = User.objects.create_user("export_all_exporter", password="x")
+        viewer.groups.add(Group.objects.get_or_create(name="viewer")[0],
+                          Group.objects.get_or_create(name="exporter")[0])
+        client = Client()
+        client.force_login(viewer)
+        response = client.get(reverse("all_cases_export"))
+        self.assertEqual(response.status_code, 200)
+        page = client.get(reverse("home")).content.decode()
+        self.assertIn(reverse("all_cases_export"), page)
+
+    def test_exporter_does_not_give_edit_rights(self):
+        from django.contrib.auth.models import Group
+        viewer = User.objects.create_user("export_all_noedit", password="x")
+        viewer.groups.add(Group.objects.get_or_create(name="viewer")[0],
+                          Group.objects.get_or_create(name="exporter")[0])
+        client = Client()
+        client.force_login(viewer)
+        response = client.get(reverse("project_create"))
+        self.assertNotEqual(response.status_code, 200)
+
+    def test_admin_can_grant_and_remove_export_on_a_viewer(self):
+        from django.contrib.auth.models import Group
+        viewer = User.objects.create_user("exportviewerv", password="x",
+                                          first_name="Exportviewer", last_name="Viewer")
+        viewer.groups.add(Group.objects.get_or_create(name="viewer")[0])
+        url = reverse("user_update", args=[viewer.id])
+        data = {"first_name": "Exportviewer", "last_name": "Viewer",
+                "role": "viewer", "is_active": "on", "can_export_all_cases": "on"}
+        self.client.post(url, data)
+        self.assertTrue(viewer.groups.filter(name="exporter").exists())
+        self.assertTrue(viewer.groups.filter(name="viewer").exists())
+        data.pop("can_export_all_cases")
+        self.client.post(url, data)
+        self.assertFalse(viewer.groups.filter(name="exporter").exists())
+        self.assertTrue(viewer.groups.filter(name="viewer").exists())
+
     def test_the_filtered_button_carries_the_current_filter(self):
         page = self.client.get(reverse("home"), {"c-name": "EA-B"}).content.decode()
         self.assertIn("Export filtered", page)
