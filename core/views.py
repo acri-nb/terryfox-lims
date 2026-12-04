@@ -22,7 +22,7 @@ from . import exports, statuses
 from django.views.decorators.http import require_POST
 from .models import BatchOperation, SpecimenStatusChange, Project, Case, Specimen, Accession, Comment, ProjectLead, IdentifierSequence, Favorite
 
-from .forms import ProjectForm, CaseForm, CaseStatusForm, SpecimenFormSet, CommentForm, AccessionFormSet, ProjectLeadForm, ProjectFilterForm, CaseFilterForm, AllCasesFilterForm, BatchCaseForm, BulkStatusForm, ResubmitForm, CSVImportForm, UserCreateForm, BatchUserCreateForm, UserUpdateForm, UserFilterForm
+from .forms import ProjectForm, CaseForm, CaseStatusForm, SpecimenFormSet, CommentForm, AccessionFormSet, ProjectLeadForm, ProjectFilterForm, CaseFilterForm, AllCasesFilterForm, BatchCaseForm, BulkStatusForm, ResubmitForm, CSVImportForm, SpecimenFailForm, SpecimenClearFailForm, UserCreateForm, BatchUserCreateForm, UserUpdateForm, UserFilterForm
 
 # Nombre de cas affiches par page. Le plus gros projet en compte 256 ; a 100 par
 # page la recherche et les filtres restent le chemin principal pour retrouver un
@@ -255,6 +255,10 @@ def filter_cases(cases, criteria):
     if criteria.get('not_consented'):
         cases = cases.filter(specimens__consented_generation_all=False).distinct()
 
+    # A case matches as soon as ONE of its specimens is flagged failed.
+    if criteria.get('failed'):
+        cases = cases.filter(specimens__failed=True).distinct()
+
     rendu = criteria.get('report_returned')
     if rendu == 'yes':
         cases = cases.filter(report_returned=True)
@@ -402,6 +406,7 @@ def case_detail(request, case_id):
 
     comment_form = case_form = accession_formset = None
     status_form = specimen_formset = None
+    fail_form = None
 
     if can_edit:
         if request.method == 'POST':
@@ -448,6 +453,25 @@ def case_detail(request, case_id):
                     messages.success(request, _('Specimens updated.'))
                     return redirect('case_detail', case_id=case.id)
 
+            elif 'specimen_fail' in request.POST:
+                fail_form = SpecimenFailForm(request.POST, case=case)
+                if fail_form.is_valid():
+                    specimen = fail_form.apply(request.user)
+                    messages.success(request, _('{specimen} flagged as failed.').format(
+                        specimen=specimen.get_specimen_type_display()))
+                    return redirect('case_detail', case_id=case.id)
+
+            elif 'specimen_clear_fail' in request.POST:
+                clear_form = SpecimenClearFailForm(request.POST, case=case)
+                if clear_form.is_valid():
+                    specimen = clear_form.cleaned_data['specimen']
+                    specimen.clear_failed(request.user)
+                    messages.success(request, _('Failed flag cleared on {specimen}.').format(
+                        specimen=specimen.get_specimen_type_display()))
+                else:
+                    messages.error(request, _('That specimen is not flagged as failed.'))
+                return redirect('case_detail', case_id=case.id)
+
             elif 'accession_update' in request.POST:
                 accession_formset = AccessionFormSet(request.POST, instance=case)
                 if accession_formset.is_valid():
@@ -465,6 +489,8 @@ def case_detail(request, case_id):
             specimen_formset = SpecimenFormSet(instance=case)
         if accession_formset is None:
             accession_formset = AccessionFormSet(instance=case)
+        if fail_form is None:
+            fail_form = SpecimenFailForm(case=case)
 
     return render(request, 'core/case_detail.html', {
         'case': case,
@@ -482,6 +508,7 @@ def case_detail(request, case_id):
         'status_form': status_form,
         'specimen_formset': specimen_formset,
         'accession_formset': accession_formset,
+        'fail_form': fail_form,
         'is_favorite': request.user.favorites.filter(case=case).exists(),
     })
 

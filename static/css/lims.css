@@ -244,6 +244,12 @@ select:focus-visible, textarea:focus-visible, summary:focus-visible,
 .badge-unknown_legacy, .badge-priority {
   background: var(--warn-bg); color: var(--warn); border-color: var(--warn);
 }
+/* Failed specimen flag: the word FAILED is always written, colour never
+   carries the meaning alone. */
+.badge-failed {
+  background: var(--bad-bg); color: var(--bad); border-color: var(--bad);
+  border-radius: 2px;
+}
 
 /* Tier : la semantique etait INVERSEE -- A en rouge, FAIL en gris. Un PI qui
    survolait un projet voyait un mur de rouge et lisait une catastrophe.

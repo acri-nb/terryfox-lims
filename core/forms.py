@@ -567,6 +567,11 @@ class CaseFilterForm(forms.Form):
         label=_('Consent missing'),
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
+    failed = forms.BooleanField(
+        required=False,
+        label=_('Failed specimen'),
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
     report_returned = forms.ChoiceField(
         choices=[('', _('Report: any')), ('yes', _('Report returned')),
                  ('no', _('Report not returned'))],
@@ -930,6 +935,51 @@ class SpecimenForm(forms.ModelForm):
 SpecimenFormSet = forms.inlineformset_factory(
     Case, Specimen, form=SpecimenForm, extra=0, can_delete=False,
 )
+
+
+class SpecimenFailForm(forms.Form):
+    """Flag one specimen of a case as failed, or update its flag.
+
+    The specimen menu only lists the specimens of this case, so a tampered
+    POST cannot flag a specimen of another case.
+    """
+
+    specimen = forms.ModelChoiceField(
+        queryset=Specimen.objects.none(), label=_('Specimen'), empty_label=None)
+    reason = forms.ChoiceField(
+        choices=Specimen.FAILURE_REASON_CHOICES, label=_('Reason'))
+    next_step = forms.ChoiceField(
+        choices=Specimen.NEXT_STEP_CHOICES, label=_('Next step'))
+    note = forms.CharField(
+        required=False, label=_('Note'),
+        widget=forms.Textarea(attrs={
+            'rows': 2, 'placeholder': _('What happened, who was asked...')}))
+
+    def __init__(self, *args, case, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['specimen'].queryset = case.specimens.all()
+        # Label with the specimen type, not the model's "ACC · type" __str__.
+        self.fields['specimen'].label_from_instance = (
+            lambda s: s.get_specimen_type_display())
+        for name in ('specimen', 'reason', 'next_step'):
+            self.fields[name].widget.attrs['class'] = 'form-select'
+        self.fields['note'].widget.attrs['class'] = 'form-control'
+
+    def apply(self, user):
+        data = self.cleaned_data
+        data['specimen'].mark_failed(
+            user, data['reason'], data['next_step'], data['note'])
+        return data['specimen']
+
+
+class SpecimenClearFailForm(forms.Form):
+    """Remove the failed flag from one specimen of a case."""
+
+    specimen = forms.ModelChoiceField(queryset=Specimen.objects.none())
+
+    def __init__(self, *args, case, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['specimen'].queryset = case.specimens.filter(failed=True)
 
 
 class BulkStatusForm(forms.Form):

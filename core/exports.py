@@ -48,6 +48,8 @@ ENTETE_SPECIMENS = [
     'ACC', 'Attempt', 'Biobank_ID', 'Project', 'Specimen_Type', 'Status',
     'Stage', 'Preservation', 'Consent_Generation_All', 'Coverage', 'Unit',
     'Sequencing_Centre_ID', 'Updated',
+    # Appended at the end so existing readers of the file keep their columns.
+    'Failed', 'Failure_Reason', 'Next_Step',
 ]
 
 ENTETE_COMMENTAIRES = ['ACC', 'Attempt', 'Project', 'Author', 'Created', 'Comment']
@@ -155,6 +157,9 @@ def ecrire_specimens(flux, project=None):
                 specimen.unit,
                 specimen.external_id or '',
                 _date(specimen.updated_at),
+                'yes' if specimen.failed else 'no',
+                specimen.get_failure_reason_display() if specimen.failed else '',
+                specimen.get_failure_next_step_display() if specimen.failed else '',
             ])
             n += 1
     return n
@@ -192,7 +197,8 @@ cases.csv           One row per ACTIVE case. Wide format: a fixed block of
                     reference with a clinical sheet, keyed on Biobank_ID.
 
 specimens.csv       One row per specimen. Use this when you need the specimens
-                    themselves rather than the cases.
+                    themselves rather than the cases. Failed, Failure_Reason
+                    and Next_Step show the failed flag set on the case page.
 
 comments.csv        Every comment, with its case and author.
 
