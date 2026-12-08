@@ -3334,3 +3334,36 @@ class SpecimenFailedFlagTests(TestCase):
         self.assertEqual(rna["Next_Step"], "Waiting for decision")
         autres = [l for l in lignes if l["Specimen_Type"] != "Tumour (WTS)"]
         self.assertTrue(all(l["Failed"] == "no" for l in autres))
+
+
+class WhatsNewBannerTests(TestCase):
+    """The banner at the top of every page announcing a new feature."""
+
+    def setUp(self):
+        self.user = make_editor("whatsnew1")
+        self.client = Client()
+
+    def test_signed_in_users_see_it(self):
+        from .announcements import ANNOUNCEMENT
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("home")).content.decode()
+        self.assertIn(f'data-announcement-id="{ANNOUNCEMENT["id"]}"', page)
+        self.assertIn(ANNOUNCEMENT["title"], page)
+        self.assertIn("js/whats-new.js", page)
+
+    def test_the_login_page_does_not_show_it(self):
+        page = self.client.get(reverse("login")).content.decode()
+        self.assertNotIn("data-announcement-id", page)
+
+    def test_it_stops_after_its_end_date(self):
+        import datetime
+        from .announcements import ANNOUNCEMENT, current_announcement
+        self.assertIsNotNone(current_announcement(ANNOUNCEMENT["until"]))
+        lendemain = ANNOUNCEMENT["until"] + datetime.timedelta(days=1)
+        self.assertIsNone(current_announcement(lendemain))
+
+    def test_no_announcement_means_no_banner(self):
+        self.client.force_login(self.user)
+        with mock.patch("core.announcements.ANNOUNCEMENT", None):
+            page = self.client.get(reverse("home")).content.decode()
+        self.assertNotIn("data-announcement-id", page)

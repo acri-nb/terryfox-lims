@@ -701,3 +701,9 @@ h1, h2, h3, h4, h5, h6,
   .metric { padding: var(--s3); }
   .metric-value { font-size: var(--t-lg); }
 }
+
+/* "What's new" banner (core/announcements.py). Accent colours, so it reads
+   as information, not as a warning or an error. */
+.alert-whats-new {
+  background: var(--accent-bg); color: var(--accent-dark); border-color: var(--accent);
+}
