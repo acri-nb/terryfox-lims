@@ -3204,3 +3204,133 @@ class ProgressPercentTests(TestCase):
         page = self.client.get(
             reverse("case_detail", kwargs={"case_id": self.case.id})).content.decode()
         self.assertEqual(page.count('class="track-pct"'), 2)
+
+
+class SpecimenFailedFlagTests(TestCase):
+    """A specimen can be flagged failed with a reason and a next step.
+
+    Before, a failure only lived in a free-text comment: it could not be
+    filtered on and was easy to miss.
+    """
+
+    def setUp(self):
+        self.editor = make_editor("failflag1")
+        self.project = Project.objects.create(name="P fail", created_by=self.editor)
+        self.case = Case.objects.create(project=self.project, biobank_id="FF-001")
+        self.case.ensure_specimens()
+        self.rna = self.case.specimens.get(specimen_type=Specimen.TYPE_TUMOUR_RNA)
+        self.client = Client()
+        self.client.force_login(self.editor)
+
+    def _url(self, case=None):
+        return reverse("case_detail", kwargs={"case_id": (case or self.case).id})
+
+    def _flag(self, specimen=None, **champs):
+        envoi = {
+            "specimen_fail": "1",
+            "specimen": (specimen or self.rna).id,
+            "reason": Specimen.FAILURE_LIBRARY_PREP,
+            "next_step": Specimen.NEXT_WAITING,
+            "note": "No RNA left.",
+        }
+        envoi.update(champs)
+        return self.client.post(self._url(), envoi)
+
+    def test_flagging_sets_the_fields_and_logs_a_comment(self):
+        reponse = self._flag()
+        self.assertEqual(reponse.status_code, 302)
+        self.rna.refresh_from_db()
+        self.assertTrue(self.rna.failed)
+        self.assertEqual(self.rna.failure_reason, Specimen.FAILURE_LIBRARY_PREP)
+        self.assertEqual(self.rna.failure_next_step, Specimen.NEXT_WAITING)
+        self.assertEqual(self.rna.failure_note, "No RNA left.")
+        self.assertEqual(self.rna.failed_by, self.editor)
+        self.assertIsNotNone(self.rna.failed_at)
+        comment = Comment.objects.get(case=self.case)
+        self.assertIn("Flagged as failed", comment.text)
+        self.assertIn("Tumour (WTS)", comment.text)
+        self.assertIn("Library prep failed", comment.text)
+
+    def test_the_flag_does_not_change_the_status(self):
+        avant = self.rna.status
+        self._flag()
+        self.rna.refresh_from_db()
+        self.assertEqual(self.rna.status, avant)
+
+    def test_updating_keeps_who_flagged_it_first(self):
+        self._flag()
+        self.rna.refresh_from_db()
+        premier = self.rna.failed_at
+        other = make_editor("failflag2")
+        self.client.force_login(other)
+        self._flag(next_step=Specimen.NEXT_NEW_SAMPLE)
+        self.rna.refresh_from_db()
+        self.assertEqual(self.rna.failure_next_step, Specimen.NEXT_NEW_SAMPLE)
+        self.assertEqual(self.rna.failed_by, self.editor)
+        self.assertEqual(self.rna.failed_at, premier)
+        self.assertEqual(self.case.comments.count(), 2)
+        self.assertTrue(self.case.comments.filter(text__contains="Failed flag updated").exists())
+
+    def test_clearing_resets_the_flag_and_logs_a_comment(self):
+        self._flag()
+        self.client.post(self._url(), {"specimen_clear_fail": "1", "specimen": self.rna.id})
+        self.rna.refresh_from_db()
+        self.assertFalse(self.rna.failed)
+        self.assertEqual(self.rna.failure_reason, "")
+        self.assertIsNone(self.rna.failed_by)
+        self.assertTrue(self.case.comments.filter(text__contains="Failed flag cleared").exists())
+
+    def test_a_specimen_of_another_case_cannot_be_flagged(self):
+        autre = Case.objects.create(project=self.project, biobank_id="FF-002")
+        autre.ensure_specimens()
+        etranger = autre.specimens.first()
+        reponse = self._flag(specimen=etranger)
+        self.assertEqual(reponse.status_code, 200)
+        etranger.refresh_from_db()
+        self.assertFalse(etranger.failed)
+        self.assertFalse(Comment.objects.exists())
+
+    def test_a_viewer_cannot_flag(self):
+        viewer = User.objects.create_user("failviewer", password="x")
+        self.client.force_login(viewer)
+        self._flag()
+        self.rna.refresh_from_db()
+        self.assertFalse(self.rna.failed)
+
+    def test_the_case_page_shows_the_flag_and_the_form(self):
+        page = self.client.get(self._url()).content.decode()
+        self.assertIn("Flag a specimen as failed", page)
+        self.assertNotIn("badge-failed", page)
+        self._flag()
+        page = self.client.get(self._url()).content.decode()
+        self.assertIn("badge-failed", page)
+        self.assertIn("Tumour (WTS) failed:", page)
+        self.assertIn("Clear flag", page)
+
+    def test_the_lists_show_and_filter_failed_cases(self):
+        sain = Case.objects.create(project=self.project, biobank_id="FF-OK")
+        sain.ensure_specimens()
+        self._flag()
+        projet = reverse("project_detail", kwargs={"project_id": self.project.id})
+        page = self.client.get(projet).content.decode()
+        self.assertIn("FAILED: R", page)
+        page = self.client.get(projet, {"failed": "on"}).content.decode()
+        self.assertIn("FF-001", page)
+        self.assertNotIn("FF-OK", page)
+        page = self.client.get(reverse("home"), {"c-failed": "on"}).content.decode()
+        self.assertIn("FF-001", page)
+        self.assertNotIn("FF-OK", page)
+
+    def test_the_specimens_export_carries_the_flag(self):
+        from .exports import ENTETE_SPECIMENS, ecrire_specimens
+        self._flag()
+        flux = io.StringIO()
+        ecrire_specimens(flux, self.project)
+        lignes = list(csv.DictReader(io.StringIO(flux.getvalue())))
+        self.assertEqual(ENTETE_SPECIMENS[-3:], ["Failed", "Failure_Reason", "Next_Step"])
+        rna = [l for l in lignes if l["Specimen_Type"] == "Tumour (WTS)"][0]
+        self.assertEqual(rna["Failed"], "yes")
+        self.assertEqual(rna["Failure_Reason"], "Library prep failed")
+        self.assertEqual(rna["Next_Step"], "Waiting for decision")
+        autres = [l for l in lignes if l["Specimen_Type"] != "Tumour (WTS)"]
+        self.assertTrue(all(l["Failed"] == "no" for l in autres))

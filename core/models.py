@@ -490,6 +490,11 @@ class Case(SoftDeleteModel):
         par_type = {s.specimen_type: s for s in self.specimens.all()}
         return [par_type[t] for t in Specimen.ORDERED_TYPES if t in par_type]
 
+    def failed_specimens(self):
+        """Flagged specimens, in display order. Reads the prefetched specimens,
+        so the case lists that already prefetch them pay no extra query."""
+        return [s for s in self.specimens_in_order() if s.failed]
+
     def blocking_specimen(self):
         """Le specimen qui retient le cas, s'il en reste un en arriere.
 
@@ -875,6 +880,51 @@ class Specimen(models.Model):
         help_text=_('Has this sample been consented to Generation All?'),
     )
 
+    # Failed flag. Before this, a failure (library prep failed, failed QC, no
+    # material left) lived only in a free-text comment, so it could not be
+    # filtered on and was easy to miss. The flag sits on the SPECIMEN because
+    # one case can lose its RNA while its DNA is fine. It does not change the
+    # status: the status says how far the specimen got, the flag says that it
+    # stopped there.
+    FAILURE_LIBRARY_PREP = 'library_prep'
+    FAILURE_QC = 'qc'
+    FAILURE_LOW_YIELD = 'low_yield'
+    FAILURE_NOT_SHIPPED = 'not_shipped'
+    FAILURE_OTHER = 'other'
+    FAILURE_REASON_CHOICES = [
+        (FAILURE_LIBRARY_PREP, _('Library prep failed')),
+        (FAILURE_QC, _('Failed QC')),
+        (FAILURE_LOW_YIELD, _('Low yield / not enough material')),
+        (FAILURE_NOT_SHIPPED, _('Sample not shipped')),
+        (FAILURE_OTHER, _('Other')),
+    ]
+
+    NEXT_WAITING = 'waiting'
+    NEXT_REPEAT = 'repeat'
+    NEXT_NEW_SAMPLE = 'new_sample'
+    NEXT_PROCEED_WITHOUT = 'proceed_without'
+    NEXT_STEP_CHOICES = [
+        (NEXT_WAITING, _('Waiting for decision')),
+        (NEXT_REPEAT, _('Repeat at sequencing centre')),
+        (NEXT_NEW_SAMPLE, _('New sample from biobank')),
+        (NEXT_PROCEED_WITHOUT, _('Go ahead without this specimen')),
+    ]
+
+    failed = models.BooleanField(
+        default=False, db_index=True, verbose_name=_('Failed'))
+    failure_reason = models.CharField(
+        max_length=16, choices=FAILURE_REASON_CHOICES, blank=True,
+        verbose_name=_('Failure reason'))
+    failure_next_step = models.CharField(
+        max_length=16, choices=NEXT_STEP_CHOICES, blank=True,
+        verbose_name=_('Next step'))
+    failure_note = models.TextField(blank=True, verbose_name=_('Failure note'))
+    # SET_NULL, like Case.created_by: someone leaving must not erase the flag.
+    failed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', editable=False)
+    failed_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -921,6 +971,57 @@ class Specimen(models.Model):
     @property
     def needs_classification(self):
         return statuses.is_legacy(self.status)
+
+    def failure_summary(self):
+        """One line used in the automatic comment and the case list tooltip."""
+        parts = [self.get_failure_reason_display() or str(_('Failed'))]
+        if self.failure_next_step:
+            parts.append(_('next step: {step}').format(
+                step=self.get_failure_next_step_display()))
+        return ' · '.join(str(p) for p in parts)
+
+    @transaction.atomic
+    def mark_failed(self, user, reason, next_step, note=''):
+        """Flag this specimen as failed (or update its flag) and log a comment.
+
+        The comment keeps the history: the flag itself only shows the current
+        state, so without it an edited or cleared flag would leave no trace.
+        """
+        was_failed = self.failed
+        self.failed = True
+        self.failure_reason = reason
+        self.failure_next_step = next_step
+        self.failure_note = (note or '').strip()
+        if not was_failed:
+            self.failed_by = user
+            self.failed_at = timezone.now()
+        self.save()
+
+        verb = _('Failed flag updated') if was_failed else _('Flagged as failed')
+        text = f"{verb}: {self.get_specimen_type_display()}. {self.failure_summary()}."
+        if self.failure_note:
+            text += f"\n{self.failure_note}"
+        Comment.objects.create(case=self.case, user=user, text=text)
+
+    @transaction.atomic
+    def clear_failed(self, user, note=''):
+        """Remove the flag (resolved or set by mistake) and log a comment."""
+        if not self.failed:
+            return False
+        self.failed = False
+        self.failure_reason = ''
+        self.failure_next_step = ''
+        self.failure_note = ''
+        self.failed_by = None
+        self.failed_at = None
+        self.save()
+
+        text = f"{_('Failed flag cleared')}: {self.get_specimen_type_display()}."
+        note = (note or '').strip()
+        if note:
+            text += f"\n{note}"
+        Comment.objects.create(case=self.case, user=user, text=text)
+        return True
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)

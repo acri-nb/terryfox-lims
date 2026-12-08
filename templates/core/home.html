@@ -273,6 +273,12 @@ filter currently applied.
                         Consent missing
                     </label>
                 </div>
+                <div class="form-check">
+                    {{ cases_filter_form.failed }}
+                    <label class="form-check-label" for="{{ cases_filter_form.failed.id_for_label }}">
+                        Failed specimen
+                    </label>
+                </div>
             </div>
             <div class="col-md-auto">
                 <button type="submit" class="btn btn-primary" data-live-submit>
@@ -349,6 +355,12 @@ La region enveloppe le tableau ET l'etat vide, comme sur la page projet.
                                 {{ case.to_classify }} to classify
                             </span></div>
                             {% endif %}
+                            {% with failed=case.failed_specimens %}{% if failed %}
+                            <div><span class="badge badge-failed mt-1"
+                                       title="{% for s in failed %}{{ s.get_specimen_type_display }}: {{ s.failure_summary }}{% if not forloop.last %}; {% endif %}{% endfor %}">
+                                FAILED: {% for s in failed %}{{ s.short_code }}{% endfor %}
+                            </span></div>
+                            {% endif %}{% endwith %}
                         </td>
                         <td class="text-center">
                             <span class="badge badge-{{ case.tier|cut:"/" }}">{{ case.tier }}</span>

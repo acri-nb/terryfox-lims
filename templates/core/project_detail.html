@@ -110,7 +110,7 @@
 </div>
 
 <h2 class="mb-3" id="cases-heading" data-live-region>Cases
-{% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
+{% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
     <span class="badge bg-info ms-2">Filtered</span>
     {% comment %}
     filtered_count et non cases|length : `cases` est la page courante, donc au
@@ -164,6 +164,14 @@
                     </label>
                 </div>
             </div>
+            <div class="col-md-auto">
+                <div class="form-check mt-md-4">
+                    {{ filter_form.failed }}
+                    <label class="form-check-label" for="{{ filter_form.failed.id_for_label }}">
+                        Failed specimen
+                    </label>
+                </div>
+            </div>
             <div class="col-md-2">
                 <label for="{{ filter_form.report_returned.id_for_label }}" class="form-label">Report</label>
                 {{ filter_form.report_returned }}
@@ -183,7 +191,7 @@
                     </button>
                     <a href="{% url 'project_detail' project_id=project.id %}"
                        class="btn btn-outline-secondary" data-live-clear
-                       {% if not request.GET.name and not request.GET.status and not request.GET.tier and not request.GET.priority and not request.GET.to_classify and not request.GET.not_consented and not request.GET.report_returned and not request.GET.invoicing and not request.GET.he_clinical %}hidden{% endif %}>
+                       {% if not request.GET.name and not request.GET.status and not request.GET.tier and not request.GET.priority and not request.GET.to_classify and not request.GET.not_consented and not request.GET.failed and not request.GET.report_returned and not request.GET.invoicing and not request.GET.he_clinical %}hidden{% endif %}>
                         <i class="fas fa-times me-1"></i> Clear
                     </a>
                 </div>
@@ -285,6 +293,12 @@ n'aurait rien a remettre en place.
                                 {{ case.to_classify }} to classify
                             </span></div>
                             {% endif %}
+                            {% with failed=case.failed_specimens %}{% if failed %}
+                            <div><span class="badge badge-failed mt-1"
+                                       title="{% for s in failed %}{{ s.get_specimen_type_display }}: {{ s.failure_summary }}{% if not forloop.last %}; {% endif %}{% endfor %}">
+                                FAILED: {% for s in failed %}{{ s.short_code }}{% endfor %}
+                            </span></div>
+                            {% endif %}{% endwith %}
                         </td>
                         <td class="text-center">
                             <span class="badge badge-{{ case.tier|cut:"/" }}">{{ case.tier }}</span>
@@ -393,7 +407,7 @@ n'aurait rien a remettre en place.
     <div class="card">
         <div class="card-body">
             <div class="empty-state">
-                {% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
+                {% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
                 <h6>No case matches these filters</h6>
                 <p>The search looks at both the ACC and the Biobank ID, anywhere in the value.</p>
                 <a href="{% url 'project_detail' project_id=project.id %}" class="btn btn-sm btn-outline-secondary">
