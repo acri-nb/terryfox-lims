@@ -444,6 +444,11 @@ class Case(SoftDeleteModel):
         Sans specimen (cas cree avant la v2 et pas encore reparti), on ne touche
         a rien : ecraser les couvertures par NULL serait une perte de donnees.
         """
+        # Toujours relire les specimens en base. La page du cas les precharge
+        # (prefetch_related) : sans cela, apres une saisie de couverture, on
+        # recopiait les ANCIENNES valeurs du cache et le tier restait faux
+        # (N/A au lieu de FAIL, B au lieu de A).
+        getattr(self, '_prefetched_objects_cache', {}).pop('specimens', None)
         specimens = list(self.specimens.all())
         if not specimens:
             return
