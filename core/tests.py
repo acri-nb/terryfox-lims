@@ -234,6 +234,56 @@ class TierNotAnalyzedMigrationTests(TransactionTestCase):
         self.assertEqual(tiers["dna-t-missing"], "FAIL")
 
 
+class ResyncCoverageMigrationTests(TransactionTestCase):
+    """Migration 0044 copies specimen coverage back onto stale cases."""
+
+    before = [("core", "0043_specimen_failed_flag")]
+    after = [("core", "0044_resync_case_coverage_and_tier")]
+
+    def setUp(self):
+        self.executor = MigrationExecutor(connection)
+        self.executor.migrate(self.before)
+        old = self.executor.loader.project_state(self.before).apps
+        Project_ = old.get_model("core", "Project")
+        Case_ = old.get_model("core", "Case")
+        Specimen_ = old.get_model("core", "Specimen")
+        User_ = old.get_model("auth", "User")
+        owner = User_.objects.create(username="mig_resync_owner")
+        project = Project_.objects.create(name="P mig resync", created_by_id=owner.id)
+        # (case columns N, T, R, stored tier) and (specimen N, T, R)
+        rows = {
+            "stale-na": ((None, None, None, "N/A"), (16.8, 48.8, 129.1)),
+            "stale-b": ((40.0, 87.0, None, "B"), (40.0, 87.0, 130.0)),
+            "in-sync": ((35.0, 90.0, 100.0, "A"), (35.0, 90.0, 100.0)),
+        }
+        types = ("normal_dna", "tumour_dna", "tumour_rna")
+        for name, ((n, t, r, tier), specimen_cov) in rows.items():
+            case = Case_.objects.create(project=project, name=name, dna_n_coverage=n,
+                                        dna_t_coverage=t, rna_coverage=r, tier=tier)
+            for specimen_type, cov in zip(types, specimen_cov):
+                Specimen_.objects.create(case=case, specimen_type=specimen_type,
+                                         coverage=cov)
+        self.updated_before = dict(Case_.objects.values_list("name", "updated_at"))
+
+    def tearDown(self):
+        MigrationExecutor(connection).migrate(
+            MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    def test_forward(self):
+        self.executor.loader.build_graph()
+        self.executor.migrate(self.after)
+        apps = MigrationExecutor(connection).loader.project_state(self.after).apps
+        Case_ = apps.get_model("core", "Case")
+        rows = {c.name: c for c in Case_.objects.all()}
+        self.assertEqual(rows["stale-na"].tier, "FAIL")
+        self.assertEqual(rows["stale-na"].dna_n_coverage, 16.8)
+        self.assertEqual(rows["stale-b"].tier, "A")
+        self.assertEqual(rows["in-sync"].tier, "A")
+        for name, case in rows.items():
+            self.assertEqual(case.updated_at, self.updated_before[name],
+                             f"{name}: updated_at must not move")
+
+
 class SoftDeleteTests(TestCase):
     """Rien ne doit quitter la base par le chemin d'une interface web."""
 
@@ -1873,6 +1923,41 @@ class SpecimenPanelTests(TestCase):
         self.client.post(reverse("case_detail", kwargs={"case_id": self.case.id}), envoi)
         for specimen in self.case.specimens.all():
             self.assertEqual(specimen.preservation, Specimen.PRESERVATION_FFPE)
+
+    def test_coverage_entered_in_the_panel_updates_the_tier(self):
+        """La page du cas precharge les specimens.
+
+        sync_from_specimens() relisait ce cache et recopiait les anciennes
+        couvertures sur le cas : le specimen affichait 16.8 X mais le tier
+        restait N/A au lieu de FAIL.
+        """
+        couvertures = {
+            Specimen.TYPE_NORMAL_DNA: "16.8",
+            Specimen.TYPE_TUMOUR_DNA: "48.8",
+            Specimen.TYPE_TUMOUR_RNA: "129.1",
+        }
+        specimens = list(self.case.specimens_in_order())
+        envoi = {
+            "specimen_update": "1",
+            "specimens-TOTAL_FORMS": str(len(specimens)),
+            "specimens-INITIAL_FORMS": str(len(specimens)),
+            "specimens-MIN_NUM_FORMS": "0",
+            "specimens-MAX_NUM_FORMS": "1000",
+        }
+        for i, specimen in enumerate(specimens):
+            envoi.update({
+                f"specimens-{i}-id": str(specimen.id),
+                f"specimens-{i}-status": specimen.status,
+                f"specimens-{i}-preservation": specimen.preservation,
+                f"specimens-{i}-coverage": couvertures[specimen.specimen_type],
+                f"specimens-{i}-external_id": "",
+            })
+        self.client.post(reverse("case_detail", kwargs={"case_id": self.case.id}), envoi)
+        self.case.refresh_from_db()
+        self.assertEqual(self.case.dna_n_coverage, 16.8)
+        self.assertEqual(self.case.dna_t_coverage, 48.8)
+        self.assertEqual(self.case.rna_coverage, 129.1)
+        self.assertEqual(self.case.tier, Case.TIER_FA)
 
 
 class AuditFixTests(TestCase):
