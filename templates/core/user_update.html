@@ -75,6 +75,16 @@
                             </small>
                         </div>
                     </div>
+
+                    <div class="mb-3">
+                        <div class="form-check">
+                            {{ form.can_export_all_cases }}
+                            <label class="form-check-label" for="{{ form.can_export_all_cases.id_for_label }}">
+                                <i class="fas fa-file-export me-1"></i> {{ form.can_export_all_cases.label }}
+                            </label>
+                        </div>
+                        <div class="form-text"><small>{{ form.can_export_all_cases.help_text }}</small></div>
+                    </div>
                     
                     <div class="row">
                         <div class="col-md-6">
