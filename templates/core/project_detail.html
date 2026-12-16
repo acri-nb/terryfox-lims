@@ -110,7 +110,7 @@
 </div>
 
 <h2 class="mb-3" id="cases-heading" data-live-region>Cases
-{% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
+{% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical or request.GET.sequencing_centre or request.GET.know_my_genes %}
     <span class="badge bg-info ms-2">Filtered</span>
     {% comment %}
     filtered_count et non cases|length : `cases` est la page courante, donc au
@@ -184,6 +184,14 @@
                 <label for="{{ filter_form.he_clinical.id_for_label }}" class="form-label">H&amp;E / clinical</label>
                 {{ filter_form.he_clinical }}
             </div>
+            <div class="col-md-2">
+                <label for="{{ filter_form.sequencing_centre.id_for_label }}" class="form-label">Seq. centre</label>
+                {{ filter_form.sequencing_centre }}
+            </div>
+            <div class="col-md-2">
+                <label for="{{ filter_form.know_my_genes.id_for_label }}" class="form-label">KnowMyGenes</label>
+                {{ filter_form.know_my_genes }}
+            </div>
             <div class="col-md-auto">
                 <div>
                     <button type="submit" class="btn btn-primary" data-live-submit>
@@ -191,7 +199,7 @@
                     </button>
                     <a href="{% url 'project_detail' project_id=project.id %}"
                        class="btn btn-outline-secondary" data-live-clear
-                       {% if not request.GET.name and not request.GET.status and not request.GET.tier and not request.GET.priority and not request.GET.to_classify and not request.GET.not_consented and not request.GET.failed and not request.GET.report_returned and not request.GET.invoicing and not request.GET.he_clinical %}hidden{% endif %}>
+                       {% if not request.GET.name and not request.GET.status and not request.GET.tier and not request.GET.priority and not request.GET.to_classify and not request.GET.not_consented and not request.GET.failed and not request.GET.report_returned and not request.GET.invoicing and not request.GET.he_clinical and not request.GET.sequencing_centre and not request.GET.know_my_genes %}hidden{% endif %}>
                         <i class="fas fa-times me-1"></i> Clear
                     </a>
                 </div>
@@ -407,7 +415,7 @@ n'aurait rien a remettre en place.
     <div class="card">
         <div class="card-body">
             <div class="empty-state">
-                {% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical %}
+                {% if request.GET.name or request.GET.status or request.GET.tier or request.GET.priority or request.GET.to_classify or request.GET.not_consented or request.GET.failed or request.GET.report_returned or request.GET.invoicing or request.GET.he_clinical or request.GET.sequencing_centre or request.GET.know_my_genes %}
                 <h6>No case matches these filters</h6>
                 <p>The search looks at both the ACC and the Biobank ID, anywhere in the value.</p>
                 <a href="{% url 'project_detail' project_id=project.id %}" class="btn btn-sm btn-outline-secondary">

@@ -206,6 +206,22 @@ class CaseForm(forms.ModelForm):
         label=_('Has this sample been consented to Generation All?'),
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
+    consented_know_my_genes = forms.BooleanField(
+        required=False,
+        label=_('Has this sample been consented to KnowMyGenes?'),
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+
+    #: Asked once and applied to every specimen, like preservation. Required:
+    #: the point is to know where each case goes, and a field left optional
+    #: at intake would mostly stay empty.
+    sequencing_centre = forms.ChoiceField(
+        label=_('Sequencing centre'),
+        choices=[('', '---------')] + Specimen.SEQ_CENTRE_CHOICES,
+        required=True,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        help_text=_('Applies to every specimen of this case.'),
+    )
 
     # Case a cocher posee par le bouton "Create anyway" : elle permet de passer
     # outre le controle souple de doublon de Biobank ID.
@@ -224,6 +240,8 @@ class CaseForm(forms.ModelForm):
             # laisser un champ obligatoire le rendrait invalide.
             self.fields.pop('preservation', None)
             self.fields.pop('consented_generation_all', None)
+            self.fields.pop('consented_know_my_genes', None)
+            self.fields.pop('sequencing_centre', None)
         else:
             # A la creation, aucun rapport n'a pu etre rendu : le proposer
             # inviterait a cocher une case qui ne peut pas etre vraie.
@@ -373,6 +391,19 @@ class BatchCaseForm(forms.Form):
         required=False,
         label=_('Every sample in this batch is consented to Generation All'),
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+    consented_know_my_genes = forms.BooleanField(
+        required=False,
+        label=_('Every sample in this batch is consented to KnowMyGenes'),
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+
+    sequencing_centre = forms.ChoiceField(
+        label=_('Sequencing centre'),
+        choices=[('', '---------')] + Specimen.SEQ_CENTRE_CHOICES,
+        required=True,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        help_text=_('Applies to every specimen of every case in this batch.'),
     )
 
     is_priority = forms.BooleanField(
@@ -571,6 +602,22 @@ class CaseFilterForm(forms.Form):
         required=False,
         label=_('Failed specimen'),
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+    #: KnowMyGenes is opt-in, so "not consented" is a normal answer rather
+    #: than something missing: a yes / no menu instead of a "missing" box.
+    know_my_genes = forms.ChoiceField(
+        choices=[('', _('KnowMyGenes: any')),
+                 ('yes', _('KnowMyGenes consented')),
+                 ('no', _('KnowMyGenes not consented'))],
+        required=False,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    #: Matches a case as soon as one of its specimens is at that centre.
+    sequencing_centre = forms.ChoiceField(
+        choices=([('', _('Seq. centre: any'))] + Specimen.SEQ_CENTRE_CHOICES
+                 + [('none', _('Not recorded'))]),
+        required=False,
+        widget=forms.Select(attrs={'class': 'form-select'}),
     )
     report_returned = forms.ChoiceField(
         choices=[('', _('Report: any')), ('yes', _('Report returned')),
@@ -891,7 +938,8 @@ class SpecimenForm(forms.ModelForm):
 
     class Meta:
         model = Specimen
-        fields = ['status', 'preservation', 'consented_generation_all',
+        fields = ['status', 'preservation', 'sequencing_centre',
+                  'consented_generation_all', 'consented_know_my_genes',
                   'coverage', 'external_id']
         widgets = {
             'coverage': forms.NumberInput(attrs={
@@ -914,7 +962,9 @@ class SpecimenForm(forms.ModelForm):
         # a 16 px sous 768 px, ce qui evite le zoom automatique d'iOS.
         self.fields['status'].widget.attrs['class'] = 'form-select form-select-sm'
         self.fields['preservation'].widget.attrs['class'] = 'form-select form-select-sm'
+        self.fields['sequencing_centre'].widget.attrs['class'] = 'form-select form-select-sm'
         self.fields['consented_generation_all'].widget.attrs['class'] = 'form-check-input'
+        self.fields['consented_know_my_genes'].widget.attrs['class'] = 'form-check-input'
 
         # Les statuts de transition ne sont pas proposes... sauf si le specimen
         # en porte deja un, sinon le formulaire refuserait sa propre valeur.

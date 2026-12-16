@@ -49,6 +49,7 @@ def envoi_creation(**champs):
         "specimen_types": [Specimen.TYPE_NORMAL_DNA, Specimen.TYPE_TUMOUR_DNA,
                            Specimen.TYPE_TUMOUR_RNA],
         "preservation": Specimen.PRESERVATION_FF,
+        "sequencing_centre": Specimen.SEQ_CENTRE_ACRI,
     }
     envoi.update(champs)
     return envoi
@@ -1546,7 +1547,8 @@ class PreservationTests(TestCase):
             reverse("case_create", kwargs={"project_id": self.project.id}),
             {"biobank_id": "CO-001",
              "specimen_types": ["normal_dna", "tumour_dna", "tumour_rna"],
-             "preservation": Specimen.PRESERVATION_FFPE},
+             "preservation": Specimen.PRESERVATION_FFPE,
+             "sequencing_centre": Specimen.SEQ_CENTRE_ACRI},
         )
         case = Case.objects.get(biobank_id="CO-001")
         self.assertEqual(case.specimens.count(), 3)
@@ -1559,7 +1561,8 @@ class PreservationTests(TestCase):
             {"biobank_ids": "CO-010\nCO-011",
              "specimen_types": ["normal_dna", "tumour_dna"],
              "status": statuses.CASE_CREATED,
-             "preservation": Specimen.PRESERVATION_FF},
+             "preservation": Specimen.PRESERVATION_FF,
+             "sequencing_centre": Specimen.SEQ_CENTRE_CTG},
         )
         specimens = Specimen.objects.filter(case__biobank_id__startswith="CO-01")
         self.assertEqual(specimens.count(), 4)
@@ -1666,9 +1669,12 @@ class FormRenderingTests(TestCase):
 
     def test_posting_what_each_page_offers_actually_creates_cases(self):
         """Le seul test qui echouerait si un champ obligatoire n'etait pas rendu."""
+        # The sequencing centre has no default on purpose: the person
+        # creating the case has to pick one, so it is the one field typed here.
         envois = {
-            "case_create": {"biobank_id": "RE-0"},
-            "batch_case_create": {"biobank_ids": "RE-1\nRE-2"},
+            "case_create": {"biobank_id": "RE-0", "sequencing_centre": "acri"},
+            "batch_case_create": {"biobank_ids": "RE-1\nRE-2",
+                                  "sequencing_centre": "acri"},
             "project_create": {"name": "P rendu 2"},
         }
         attendus = {"case_create": 1, "batch_case_create": 2}
@@ -3412,7 +3418,9 @@ class SpecimenFailedFlagTests(TestCase):
         flux = io.StringIO()
         ecrire_specimens(flux, self.project)
         lignes = list(csv.DictReader(io.StringIO(flux.getvalue())))
-        self.assertEqual(ENTETE_SPECIMENS[-3:], ["Failed", "Failure_Reason", "Next_Step"])
+        debut = ENTETE_SPECIMENS.index("Failed")
+        self.assertEqual(ENTETE_SPECIMENS[debut:debut + 3],
+                         ["Failed", "Failure_Reason", "Next_Step"])
         rna = [l for l in lignes if l["Specimen_Type"] == "Tumour (WTS)"][0]
         self.assertEqual(rna["Failed"], "yes")
         self.assertEqual(rna["Failure_Reason"], "Library prep failed")
@@ -3452,3 +3460,246 @@ class WhatsNewBannerTests(TestCase):
         with mock.patch("core.announcements.ANNOUNCEMENT", None):
             page = self.client.get(reverse("home")).content.decode()
         self.assertNotIn("data-announcement-id", page)
+
+
+class SequencingCentreTests(TestCase):
+    """Where each specimen is sequenced (ACRI, CTG or other).
+
+    On the specimen, not the case: the tumour and the normal of one case can
+    go to different centres. Intake asks once and applies it to all.
+    """
+
+    def setUp(self):
+        self.editor = make_editor("centre1")
+        self.project = Project.objects.create(name="P centre", created_by=self.editor)
+        self.client = Client()
+        self.client.force_login(self.editor)
+
+    def _case(self, biobank_id, centre=None):
+        case = Case.objects.create(project=self.project, biobank_id=biobank_id)
+        case.ensure_specimens(sequencing_centre=centre)
+        return case
+
+    def test_intake_sets_every_specimen_of_the_case(self):
+        self.client.post(
+            reverse("case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_id="SC-001", sequencing_centre="ctg"),
+        )
+        case = Case.objects.get(biobank_id="SC-001")
+        self.assertEqual(case.specimens.count(), 3)
+        for specimen in case.specimens.all():
+            self.assertEqual(specimen.sequencing_centre, Specimen.SEQ_CENTRE_CTG)
+
+    def test_intake_refuses_a_case_without_a_centre(self):
+        self.client.post(
+            reverse("case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_id="SC-002", sequencing_centre=""),
+        )
+        self.assertFalse(Case.objects.filter(biobank_id="SC-002").exists())
+
+    def test_a_batch_sets_it_on_every_case(self):
+        self.client.post(
+            reverse("batch_case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_ids="SC-010\nSC-011", status=statuses.CASE_CREATED,
+                           sequencing_centre="acri"),
+        )
+        specimens = Specimen.objects.filter(case__biobank_id__startswith="SC-01")
+        self.assertEqual(specimens.count(), 6)
+        self.assertTrue(all(s.sequencing_centre == "acri" for s in specimens))
+
+    def test_editing_an_existing_case_does_not_ask_for_it(self):
+        """The case edit form must stay valid without the intake-only menu."""
+        self.assertNotIn("sequencing_centre",
+                         CaseForm(instance=self._case("SC-015")).fields)
+
+    def test_older_specimens_read_as_not_recorded(self):
+        case = self._case("SC-020")
+        self.assertTrue(all(s.sequencing_centre == "" for s in case.specimens.all()))
+        page = self.client.get(
+            reverse("case_detail", kwargs={"case_id": case.id})).content.decode()
+        self.assertIn("Seq. centre", page)
+
+    def test_the_panel_can_set_one_specimen_differently(self):
+        case = self._case("SC-030", centre="acri")
+        specimens = list(case.specimens_in_order())
+        envoi = {
+            "specimen_update": "1",
+            "specimens-TOTAL_FORMS": str(len(specimens)),
+            "specimens-INITIAL_FORMS": str(len(specimens)),
+            "specimens-MIN_NUM_FORMS": "0",
+            "specimens-MAX_NUM_FORMS": "1000",
+        }
+        for i, specimen in enumerate(specimens):
+            envoi.update({
+                f"specimens-{i}-id": str(specimen.id),
+                f"specimens-{i}-status": specimen.status,
+                f"specimens-{i}-preservation": specimen.preservation,
+                f"specimens-{i}-sequencing_centre": (
+                    "ctg" if specimen.specimen_type == Specimen.TYPE_NORMAL_DNA
+                    else "acri"),
+                f"specimens-{i}-coverage": "",
+                f"specimens-{i}-external_id": "",
+            })
+        self.client.post(reverse("case_detail", kwargs={"case_id": case.id}), envoi)
+        par_type = {s.specimen_type: s.sequencing_centre for s in case.specimens.all()}
+        self.assertEqual(par_type[Specimen.TYPE_NORMAL_DNA], "ctg")
+        self.assertEqual(par_type[Specimen.TYPE_TUMOUR_DNA], "acri")
+
+    def test_a_resubmit_keeps_the_centre_on_every_specimen(self):
+        case = self._case("SC-040", centre="ctg")
+        suivant = case.resubmit(user=self.editor,
+                                carry_forward=[Specimen.TYPE_NORMAL_DNA])
+        self.assertTrue(all(s.sequencing_centre == "ctg"
+                            for s in suivant.specimens.all()))
+
+    def test_the_filter_finds_cases_by_centre(self):
+        self._case("SC-050", centre="acri")
+        self._case("SC-051", centre="ctg")
+        self._case("SC-052")
+        url = reverse("project_detail", kwargs={"project_id": self.project.id})
+        page = self.client.get(url, {"sequencing_centre": "ctg"}).content.decode()
+        self.assertIn("SC-051", page)
+        self.assertNotIn("SC-050", page)
+        page = self.client.get(url, {"sequencing_centre": "none"}).content.decode()
+        self.assertIn("SC-052", page)
+        self.assertNotIn("SC-051", page)
+
+    def test_exports_carry_the_centre(self):
+        from .exports import ENTETE_CAS, ecrire_cas, ecrire_specimens
+        self._case("SC-060", centre="acri")
+        mixte = self._case("SC-061", centre="acri")
+        normal = mixte.specimens.get(specimen_type=Specimen.TYPE_NORMAL_DNA)
+        normal.sequencing_centre = "ctg"
+        normal.save()
+        self._case("SC-062")
+        self.assertEqual(ENTETE_CAS[-2], "Sequencing_Centre")
+
+        flux = io.StringIO()
+        ecrire_cas(flux, self.project)
+        cas = {l["Biobank_ID"]: l["Sequencing_Centre"]
+               for l in csv.DictReader(io.StringIO(flux.getvalue()))}
+        self.assertEqual(cas, {"SC-060": "ACRI", "SC-061": "mixed", "SC-062": ""})
+
+        flux = io.StringIO()
+        ecrire_specimens(flux, self.project)
+        lignes = [l for l in csv.DictReader(io.StringIO(flux.getvalue()))
+                  if l["Biobank_ID"] == "SC-061"]
+        self.assertEqual(sorted(l["Sequencing_Centre"] for l in lignes),
+                         ["ACRI", "ACRI", "CTG"])
+
+
+class KnowMyGenesConsentTests(TestCase):
+    """KnowMyGenes consent, next to Generation All and independent of it.
+
+    People opt in or out of KnowMyGenes separately, so a specimen can have
+    either, both or neither.
+    """
+
+    def setUp(self):
+        self.editor = make_editor("kmg1")
+        self.project = Project.objects.create(name="P kmg", created_by=self.editor)
+        self.client = Client()
+        self.client.force_login(self.editor)
+
+    def test_intake_sets_it_on_every_specimen_without_touching_generation_all(self):
+        self.client.post(
+            reverse("case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_id="KG-001", consented_know_my_genes="on"),
+        )
+        case = Case.objects.get(biobank_id="KG-001")
+        self.assertEqual(case.specimens.count(), 3)
+        for specimen in case.specimens.all():
+            self.assertTrue(specimen.consented_know_my_genes)
+            self.assertFalse(specimen.consented_generation_all)
+
+    def test_leaving_it_unticked_means_not_consented(self):
+        self.client.post(
+            reverse("case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_id="KG-002", consented_generation_all="on"),
+        )
+        case = Case.objects.get(biobank_id="KG-002")
+        self.assertFalse(any(s.consented_know_my_genes for s in case.specimens.all()))
+
+    def test_a_batch_sets_it_on_every_case(self):
+        self.client.post(
+            reverse("batch_case_create", kwargs={"project_id": self.project.id}),
+            envoi_creation(biobank_ids="KG-010\nKG-011", status=statuses.CASE_CREATED,
+                           consented_know_my_genes="on"),
+        )
+        specimens = Specimen.objects.filter(case__biobank_id__startswith="KG-01")
+        self.assertEqual(specimens.count(), 6)
+        self.assertTrue(all(s.consented_know_my_genes for s in specimens))
+
+    def test_the_panel_can_consent_it_afterwards(self):
+        case = Case.objects.create(project=self.project, biobank_id="KG-020")
+        case.ensure_specimens()
+        specimens = list(case.specimens_in_order())
+        envoi = {
+            "specimen_update": "1",
+            "specimens-TOTAL_FORMS": str(len(specimens)),
+            "specimens-INITIAL_FORMS": str(len(specimens)),
+            "specimens-MIN_NUM_FORMS": "0",
+            "specimens-MAX_NUM_FORMS": "1000",
+        }
+        for i, specimen in enumerate(specimens):
+            envoi.update({
+                f"specimens-{i}-id": str(specimen.id),
+                f"specimens-{i}-status": specimen.status,
+                f"specimens-{i}-preservation": specimen.preservation,
+                f"specimens-{i}-consented_know_my_genes": "on",
+                f"specimens-{i}-coverage": "",
+                f"specimens-{i}-external_id": "",
+            })
+        self.client.post(reverse("case_detail", kwargs={"case_id": case.id}), envoi)
+        self.assertTrue(all(s.consented_know_my_genes for s in case.specimens.all()))
+        page = self.client.get(
+            reverse("case_detail", kwargs={"case_id": case.id})).content.decode()
+        self.assertIn("KnowMyGenes", page)
+
+    def test_a_carried_forward_specimen_keeps_it_and_a_new_one_does_not(self):
+        case = Case.objects.create(project=self.project, biobank_id="KG-030")
+        case.ensure_specimens(consented_kmg=True)
+        suivant = case.resubmit(user=self.editor,
+                                carry_forward=[Specimen.TYPE_NORMAL_DNA])
+        self.assertTrue(suivant.specimens.get(
+            specimen_type=Specimen.TYPE_NORMAL_DNA).consented_know_my_genes)
+        self.assertFalse(suivant.specimens.get(
+            specimen_type=Specimen.TYPE_TUMOUR_DNA).consented_know_my_genes)
+
+    def test_the_filter(self):
+        oui = Case.objects.create(project=self.project, biobank_id="KG-040")
+        oui.ensure_specimens(consented_kmg=True)
+        non = Case.objects.create(project=self.project, biobank_id="KG-041")
+        non.ensure_specimens()
+        url = reverse("project_detail", kwargs={"project_id": self.project.id})
+        page = self.client.get(url, {"know_my_genes": "yes"}).content.decode()
+        self.assertIn("KG-040", page)
+        self.assertNotIn("KG-041", page)
+        page = self.client.get(url, {"know_my_genes": "no"}).content.decode()
+        self.assertIn("KG-041", page)
+        self.assertNotIn("KG-040", page)
+
+    def test_exports(self):
+        from .exports import ENTETE_CAS, ENTETE_SPECIMENS, ecrire_cas, ecrire_specimens
+        self.assertEqual(ENTETE_CAS[-1], "Consent_KnowMyGenes")
+        self.assertEqual(ENTETE_SPECIMENS[-1], "Consent_KnowMyGenes")
+        complet = Case.objects.create(project=self.project, biobank_id="KG-050")
+        complet.ensure_specimens(consented_kmg=True)
+        partiel = Case.objects.create(project=self.project, biobank_id="KG-051")
+        partiel.ensure_specimens(consented_kmg=True)
+        normal = partiel.specimens.get(specimen_type=Specimen.TYPE_NORMAL_DNA)
+        normal.consented_know_my_genes = False
+        normal.save()
+
+        flux = io.StringIO()
+        ecrire_cas(flux, self.project)
+        cas = {l["Biobank_ID"]: l["Consent_KnowMyGenes"]
+               for l in csv.DictReader(io.StringIO(flux.getvalue()))}
+        self.assertEqual(cas, {"KG-050": "yes", "KG-051": "partial"})
+
+        flux = io.StringIO()
+        ecrire_specimens(flux, self.project)
+        valeurs = sorted(l["Consent_KnowMyGenes"]
+                         for l in csv.DictReader(io.StringIO(flux.getvalue()))
+                         if l["Biobank_ID"] == "KG-051")
+        self.assertEqual(valeurs, ["no", "yes", "yes"])

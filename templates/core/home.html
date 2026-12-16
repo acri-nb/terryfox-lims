@@ -254,6 +254,14 @@ filter currently applied.
                 <label for="{{ cases_filter_form.he_clinical.id_for_label }}" class="form-label">H&amp;E / clinical</label>
                 {{ cases_filter_form.he_clinical }}
             </div>
+            <div class="col-md-3 align-self-start">
+                <label for="{{ cases_filter_form.sequencing_centre.id_for_label }}" class="form-label">Seq. centre</label>
+                {{ cases_filter_form.sequencing_centre }}
+            </div>
+            <div class="col-md-3 align-self-start">
+                <label for="{{ cases_filter_form.know_my_genes.id_for_label }}" class="form-label">KnowMyGenes</label>
+                {{ cases_filter_form.know_my_genes }}
+            </div>
             <div class="col-md-auto">
                 <div class="form-check">
                     {{ cases_filter_form.priority }}
