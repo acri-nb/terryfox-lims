@@ -251,7 +251,13 @@
                                     <span class="badge badge-analysis_complete rounded-pill">
                                         Generation All
                                     </span>
-                                    {% else %}
+                                    {% endif %}
+                                    {% if specimen.consented_know_my_genes %}
+                                    <span class="badge badge-analysis_complete rounded-pill">
+                                        KnowMyGenes
+                                    </span>
+                                    {% endif %}
+                                    {% if not specimen.consented_generation_all and not specimen.consented_know_my_genes %}
                                     <span class="text-muted small">Not consented</span>
                                     {% endif %}
                                 </td>
@@ -387,7 +393,14 @@
                                     {{ form.consented_generation_all }}
                                     <label class="form-check-label small"
                                            for="{{ form.consented_generation_all.id_for_label }}">
-                                        Consented
+                                        Generation All
+                                    </label>
+                                </div>
+                                <div class="form-check mb-0">
+                                    {{ form.consented_know_my_genes }}
+                                    <label class="form-check-label small"
+                                           for="{{ form.consented_know_my_genes.id_for_label }}">
+                                        KnowMyGenes
                                     </label>
                                 </div>
                             </div>

@@ -43,7 +43,7 @@ ENTETE_CAS = (
        'HE_Clinical_Uploaded', 'HE_Clinical_Uploaded_On',
        'Comments', 'Created', 'Created_By', 'Updated',
        # Appended at the end so existing readers of the file keep their columns.
-       'Sequencing_Centre']
+       'Sequencing_Centre', 'Consent_KnowMyGenes']
 )
 
 ENTETE_SPECIMENS = [
@@ -52,6 +52,7 @@ ENTETE_SPECIMENS = [
     'Sequencing_Centre_ID', 'Updated',
     # Appended at the end so existing readers of the file keep their columns.
     'Failed', 'Failure_Reason', 'Next_Step', 'Sequencing_Centre',
+    'Consent_KnowMyGenes',
 ]
 
 ENTETE_COMMENTAIRES = ['ACC', 'Attempt', 'Project', 'Author', 'Created', 'Comment']
@@ -124,6 +125,10 @@ def ligne_cas(case):
         case.created_by.get_username() if case.created_by else '',
         _date(case.updated_at),
         _centre_du_cas(specimens),
+        ('' if not specimens else
+         'yes' if all(s.consented_know_my_genes for s in specimens) else
+         'no' if not any(s.consented_know_my_genes for s in specimens) else
+         'partial'),
     ]
     return ligne
 
@@ -175,6 +180,7 @@ def ecrire_specimens(flux, project=None):
                 specimen.get_failure_reason_display() if specimen.failed else '',
                 specimen.get_failure_next_step_display() if specimen.failed else '',
                 specimen.get_sequencing_centre_display() if specimen.sequencing_centre else '',
+                'yes' if specimen.consented_know_my_genes else 'no',
             ])
             n += 1
     return n

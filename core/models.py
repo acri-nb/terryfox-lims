@@ -464,7 +464,8 @@ class Case(SoftDeleteModel):
         ])
 
     def ensure_specimens(self, types=None, status=None, preservation=None,
-                         consented=None, sequencing_centre=None):
+                         consented=None, sequencing_centre=None,
+                         consented_kmg=None):
         """Cree les specimens manquants pour ce cas. Ne touche pas aux existants.
 
         `types` par defaut : les trois. Un cas n'est jamais FORCE a trois pour
@@ -483,6 +484,7 @@ class Case(SoftDeleteModel):
                     status=status or statuses.DEFAULT,
                     preservation=preservation or Specimen.PRESERVATION_UNKNOWN,
                     consented_generation_all=bool(consented),
+                    consented_know_my_genes=bool(consented_kmg),
                     sequencing_centre=sequencing_centre or '',
                     coverage=getattr(self, Specimen.MIRROR_FIELD[specimen_type]),
                 ))
@@ -542,7 +544,8 @@ class Case(SoftDeleteModel):
             # ne change pas parce qu'on relance un sequencage.
             repris = {
                 s.specimen_type: (s.coverage, s.status, s.external_id,
-                                  s.preservation, s.consented_generation_all)
+                                  s.preservation, s.consented_generation_all,
+                                  s.consented_know_my_genes)
                 for s in self.specimens.all()
                 if s.specimen_type in carry_forward
             }
@@ -577,8 +580,8 @@ class Case(SoftDeleteModel):
 
             for specimen in suivant.specimens.all():
                 if specimen.specimen_type in repris:
-                    (couverture, statut, externe,
-                     conservation, consenti) = repris[specimen.specimen_type]
+                    (couverture, statut, externe, conservation, consenti,
+                     consenti_kmg) = repris[specimen.specimen_type]
                     specimen.coverage = couverture
                     specimen.status = statut
                     specimen.external_id = externe
@@ -587,6 +590,7 @@ class Case(SoftDeleteModel):
                     # tentative de sequencage : un specimen reporte est
                     # physiquement le meme et reste consenti.
                     specimen.consented_generation_all = consenti
+                    specimen.consented_know_my_genes = consenti_kmg
                     specimen.save()
 
             suivant.sync_from_specimens()
@@ -914,6 +918,16 @@ class Specimen(models.Model):
         default=False, db_index=True,
         verbose_name=_('Consented to Generation All'),
         help_text=_('Has this sample been consented to Generation All?'),
+    )
+
+    # KnowMyGenes returns germline results to the patient. People opt in or
+    # out of it separately from Generation All, so it is its own flag rather
+    # than a second value of the same field. Same rule as above: no answer
+    # is never read as consent.
+    consented_know_my_genes = models.BooleanField(
+        default=False, db_index=True,
+        verbose_name=_('Consented to KnowMyGenes'),
+        help_text=_('Has this sample been consented to KnowMyGenes?'),
     )
 
     # Failed flag. Before this, a failure (library prep failed, failed QC, no

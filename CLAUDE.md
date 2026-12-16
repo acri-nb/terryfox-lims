@@ -37,7 +37,7 @@ python manage.py runserver
 # Migrations — locally only. On the server, see ops/deploy.sh below.
 python manage.py makemigrations && python manage.py migrate
 
-# Tests — 304: 297 methods in core/tests.py, plus 7 in
+# Tests — 311: 304 methods in core/tests.py, plus 7 in
 # core/test_e2e_livefilter.py that skip unless node + jsdom are present.
 python manage.py test core
 python manage.py test core.tests.TierCalculationTests       # one class
@@ -252,6 +252,12 @@ there is one report per patient however many specimens were sequenced. `Case.sav
 date on a report that was never returned is a false audit trail, worse than none. The field is
 `editable=False` and never typed; the form drops `report_returned` entirely at creation, since no
 report can have been returned for a case that does not exist yet.
+
+`Specimen.consented_know_my_genes` is a second flag of the same shape for KnowMyGenes, which
+returns germline results to the patient. People opt in or out of it separately from Generation
+All, so it is its own boolean rather than a second value of one field. Its filter is a yes / no
+menu instead of a "missing" box: not opting in is a normal answer. `cases.csv` and
+`specimens.csv` end with `Consent_KnowMyGenes`, read like the Generation All columns.
 
 A `carry_forward` specimen keeps its consent through a resubmit — physically the same sample — but
 a freshly collected one starts unconsented, and the new attempt starts with no report returned.

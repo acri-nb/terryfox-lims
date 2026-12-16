@@ -259,6 +259,13 @@ def filter_cases(cases, criteria):
     if criteria.get('failed'):
         cases = cases.filter(specimens__failed=True).distinct()
 
+    # Same rule as consent: one specimen is enough to match.
+    kmg = criteria.get('know_my_genes')
+    if kmg == 'yes':
+        cases = cases.filter(specimens__consented_know_my_genes=True).distinct()
+    elif kmg == 'no':
+        cases = cases.filter(specimens__consented_know_my_genes=False).distinct()
+
     centre = criteria.get('sequencing_centre')
     if centre == 'none':
         cases = cases.filter(specimens__sequencing_centre='').distinct()
@@ -826,6 +833,7 @@ def case_create(request, project_id):
                 preservation=form.cleaned_data.get('preservation'),
                 consented=form.cleaned_data.get('consented_generation_all'),
                 sequencing_centre=form.cleaned_data.get('sequencing_centre'),
+                consented_kmg=form.cleaned_data.get('consented_know_my_genes'),
             )
             messages.success(
                 request,
@@ -878,6 +886,7 @@ def batch_case_create(request, project_id):
                         preservation=form.cleaned_data['preservation'],
                         consented=form.cleaned_data['consented_generation_all'],
                         sequencing_centre=form.cleaned_data['sequencing_centre'],
+                        consented_kmg=form.cleaned_data['consented_know_my_genes'],
                     )
                     cases.append(case)
 
