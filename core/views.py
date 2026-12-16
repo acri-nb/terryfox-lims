@@ -259,6 +259,12 @@ def filter_cases(cases, criteria):
     if criteria.get('failed'):
         cases = cases.filter(specimens__failed=True).distinct()
 
+    centre = criteria.get('sequencing_centre')
+    if centre == 'none':
+        cases = cases.filter(specimens__sequencing_centre='').distinct()
+    elif centre:
+        cases = cases.filter(specimens__sequencing_centre=centre).distinct()
+
     rendu = criteria.get('report_returned')
     if rendu == 'yes':
         cases = cases.filter(report_returned=True)
@@ -819,6 +825,7 @@ def case_create(request, project_id):
                 form.cleaned_data.get('specimen_types'),
                 preservation=form.cleaned_data.get('preservation'),
                 consented=form.cleaned_data.get('consented_generation_all'),
+                sequencing_centre=form.cleaned_data.get('sequencing_centre'),
             )
             messages.success(
                 request,
@@ -870,6 +877,7 @@ def batch_case_create(request, project_id):
                         status=form.cleaned_data['status'],
                         preservation=form.cleaned_data['preservation'],
                         consented=form.cleaned_data['consented_generation_all'],
+                        sequencing_centre=form.cleaned_data['sequencing_centre'],
                     )
                     cases.append(case)
 

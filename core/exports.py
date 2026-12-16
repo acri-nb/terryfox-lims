@@ -41,7 +41,9 @@ ENTETE_CAS = (
     + ['Specimens_To_Classify', 'Consent_Generation_All', 'Report_Returned',
        'Report_Returned_On', 'Invoicing_Complete', 'Invoicing_Complete_On',
        'HE_Clinical_Uploaded', 'HE_Clinical_Uploaded_On',
-       'Comments', 'Created', 'Created_By', 'Updated']
+       'Comments', 'Created', 'Created_By', 'Updated',
+       # Appended at the end so existing readers of the file keep their columns.
+       'Sequencing_Centre']
 )
 
 ENTETE_SPECIMENS = [
@@ -49,7 +51,7 @@ ENTETE_SPECIMENS = [
     'Stage', 'Preservation', 'Consent_Generation_All', 'Coverage', 'Unit',
     'Sequencing_Centre_ID', 'Updated',
     # Appended at the end so existing readers of the file keep their columns.
-    'Failed', 'Failure_Reason', 'Next_Step',
+    'Failed', 'Failure_Reason', 'Next_Step', 'Sequencing_Centre',
 ]
 
 ENTETE_COMMENTAIRES = ['ACC', 'Attempt', 'Project', 'Author', 'Created', 'Comment']
@@ -121,8 +123,20 @@ def ligne_cas(case):
         # en inventer un fausserait une colonne dont l'interet est l'audit.
         case.created_by.get_username() if case.created_by else '',
         _date(case.updated_at),
+        _centre_du_cas(specimens),
     ]
     return ligne
+
+
+def _centre_du_cas(specimens):
+    """One centre when every recorded specimen agrees, 'mixed' when they do
+    not, empty when none is recorded. Like consent, a case split between two
+    centres is not reported as one of them."""
+    centres = {s.get_sequencing_centre_display() for s in specimens
+               if s.sequencing_centre}
+    if not centres:
+        return ''
+    return centres.pop() if len(centres) == 1 else 'mixed'
 
 
 def ecrire_cas(flux, project=None, archived=False, cases=None):
@@ -160,6 +174,7 @@ def ecrire_specimens(flux, project=None):
                 'yes' if specimen.failed else 'no',
                 specimen.get_failure_reason_display() if specimen.failed else '',
                 specimen.get_failure_next_step_display() if specimen.failed else '',
+                specimen.get_sequencing_centre_display() if specimen.sequencing_centre else '',
             ])
             n += 1
     return n

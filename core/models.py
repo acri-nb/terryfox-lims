@@ -464,7 +464,7 @@ class Case(SoftDeleteModel):
         ])
 
     def ensure_specimens(self, types=None, status=None, preservation=None,
-                         consented=None):
+                         consented=None, sequencing_centre=None):
         """Cree les specimens manquants pour ce cas. Ne touche pas aux existants.
 
         `types` par defaut : les trois. Un cas n'est jamais FORCE a trois pour
@@ -483,6 +483,7 @@ class Case(SoftDeleteModel):
                     status=status or statuses.DEFAULT,
                     preservation=preservation or Specimen.PRESERVATION_UNKNOWN,
                     consented_generation_all=bool(consented),
+                    sequencing_centre=sequencing_centre or '',
                     coverage=getattr(self, Specimen.MIRROR_FIELD[specimen_type]),
                 ))
         if crees:
@@ -562,6 +563,17 @@ class Case(SoftDeleteModel):
             )
             suivant.save()
             suivant.ensure_specimens(types)
+
+            # Unlike consent, the sequencing centre follows every specimen,
+            # carried forward or not: a new sample from the biobank goes to
+            # the same centre unless someone changes it on the new attempt.
+            centres = {s.specimen_type: s.sequencing_centre
+                       for s in self.specimens.all() if s.sequencing_centre}
+            if centres:
+                for specimen in suivant.specimens.all():
+                    if specimen.specimen_type in centres:
+                        specimen.sequencing_centre = centres[specimen.specimen_type]
+                        specimen.save(update_fields=['sequencing_centre', 'updated_at'])
 
             for specimen in suivant.specimens.all():
                 if specimen.specimen_type in repris:
@@ -852,6 +864,18 @@ class Specimen(models.Model):
         (PRESERVATION_UNKNOWN, _('Not recorded')),
     ]
 
+    #: Where the specimen is sequenced. Both ACRI and CTG sequence Phase 2
+    #: cases, so it has to be recorded rather than guessed from the project.
+    #: Blank means not recorded: every specimen created before this field.
+    SEQ_CENTRE_ACRI = 'acri'
+    SEQ_CENTRE_CTG = 'ctg'
+    SEQ_CENTRE_OTHER = 'other'
+    SEQ_CENTRE_CHOICES = [
+        (SEQ_CENTRE_ACRI, _('ACRI')),
+        (SEQ_CENTRE_CTG, _('CTG')),
+        (SEQ_CENTRE_OTHER, _('Other')),
+    ]
+
     case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name='specimens')
     specimen_type = models.CharField(
         max_length=16, choices=TYPE_CHOICES, verbose_name=_('Specimen type'))
@@ -873,6 +897,13 @@ class Specimen(models.Model):
     preservation = models.CharField(
         max_length=16, choices=PRESERVATION_CHOICES, default=PRESERVATION_UNKNOWN,
         verbose_name=_('Preservation'),
+    )
+
+    # On the specimen, like preservation: the tumour and the normal of one
+    # case can be sequenced at different centres.
+    sequencing_centre = models.CharField(
+        max_length=8, choices=SEQ_CENTRE_CHOICES, blank=True, default='',
+        db_index=True, verbose_name=_('Sequencing centre'),
     )
 
     # Booleen et non tri-etat, contrairement a preservation : pour un

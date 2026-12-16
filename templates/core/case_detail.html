@@ -197,6 +197,7 @@
                                 <th class="d-none d-md-table-cell">Progress</th>
                                 <th>Status</th>
                                 <th class="d-none d-lg-table-cell">Preservation</th>
+                                <th class="d-none d-lg-table-cell">Seq. centre</th>
                                 <th class="d-none d-lg-table-cell">Consent</th>
                                 <th class="text-end">Coverage</th>
                             </tr>
@@ -232,6 +233,13 @@
                                     {{ specimen.get_preservation_display }}
                                     {% endif %}
                                 </td>
+                                <td class="d-none d-lg-table-cell">
+                                    {% if specimen.sequencing_centre %}
+                                    {{ specimen.get_sequencing_centre_display }}
+                                    {% else %}
+                                    <span class="text-muted">&mdash;</span>
+                                    {% endif %}
+                                </td>
                                 {% comment %}
                                 « Not consented » est dit, pas laisse vide : un
                                 blanc se lit comme une donnee manquante, alors
@@ -253,7 +261,7 @@
                                 </td>
                             </tr>
                         {% empty %}
-                            <tr><td colspan="7" class="text-muted">No specimen recorded for this case.</td></tr>
+                            <tr><td colspan="8" class="text-muted">No specimen recorded for this case.</td></tr>
                         {% endfor %}
                         </tbody>
                     </table>
@@ -350,7 +358,7 @@
                 <!-- Le reglage fin, replie : coverage et identifiant du centre. -->
                 <details class="mb-3">
                     <summary class="text-muted small" style="cursor:pointer">
-                        Edit each specimen separately (coverage, sequencing centre ID)
+                        Edit each specimen separately (consent, sequencing centre, coverage, sequencing centre ID)
                     </summary>
                     <form method="post" class="mt-3">
                         {% csrf_token %}
@@ -384,7 +392,14 @@
                                 </div>
                             </div>
                             <div class="col-md-3">{{ form.status }}</div>
-                            <div class="col-md-3">{{ form.preservation }}</div>
+                            {% comment %}
+                            The centre is stacked under preservation: the row
+                            is already at 12 columns.
+                            {% endcomment %}
+                            <div class="col-md-3">
+                                {{ form.preservation }}
+                                <div class="mt-1">{{ form.sequencing_centre }}</div>
+                            </div>
                             {% comment %}
                             Trois colonnes pour la couverture : le suffixe
                             « M reads » de l'ARN mange l'essentiel de la largeur,
